@@ -61,6 +61,11 @@ input.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;lett
 .cur{opacity:.75;font-size:14px;word-break:break-all;margin:0 0 16px}
 #toast{position:fixed;left:20px;right:20px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);max-width:480px;margin:auto;z-index:9;background:rgba(24,32,20,.96);border:1px solid var(--brass);border-radius:12px;padding:14px;font-size:15px;transform:translateY(140%);transition:transform .3s}
 #toast.show{transform:none} #toast.good{border-color:var(--good)} #toast.bad{border-color:var(--bad)}
+.thumb{width:100%;aspect-ratio:2.25;object-fit:cover;border-radius:10px;background:#000;border:1px solid var(--line);display:block}
+.bn{margin-top:16px}
+.row2{display:flex;gap:10px;align-items:center;margin-top:8px}
+.mini{flex:1;font-size:13px;opacity:.7;word-break:break-all}
+.btn.del{width:auto;height:40px;padding:0 16px;font-size:14px}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -91,6 +96,7 @@ input.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;lett
   <div class="mid"><div class="stack">
     <button class="btn" id="goCheck">Check User Verification</button>
     <button class="btn out" id="goInfo">Add Admin Info</button>
+    <button class="btn out" id="goBan">Add Banners</button>
   </div></div>
   <button class="link" id="logout">Log out</button>
 </div></section>
@@ -109,10 +115,21 @@ input.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;lett
   <header class="hdr"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="#D2A63A"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg></button><div class="ttl"><b>BATTLE ZONE</b><small>Admin info</small></div><span></span></header>
   <div class="panel">
     <p class="cur" id="curLink">Current link: loading…</p>
-    <div class="field"><label for="url">Contact link (website, Discord, WhatsApp, Facebook, YouTube…)</label><input id="url" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://wa.me/91XXXXXXXXXX"></div>
+    <div class="field"><label for="url">Customer service link (website, Discord, WhatsApp, Facebook, YouTube…)</label><input id="url" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://wa.me/91XXXXXXXXXX"></div>
     <p class="err" id="infoErr"></p>
     <button class="btn hidden" id="submitInfo">Submit</button>
   </div>
+</div></section>
+
+<section id="banners" class="screen"><div class="wrap">
+  <header class="hdr"><button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="#D2A63A"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg></button><div class="ttl"><b>BATTLE ZONE</b><small>Banners</small></div><span></span></header>
+  <div class="panel">
+    <div class="field"><label for="bImg">Banner image link (direct link, size 1080x480)</label><input id="bImg" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://.../banner.jpg"></div>
+    <div class="field"><label for="bLink">Link to open on click (optional)</label><input id="bLink" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://chat.whatsapp.com/..."></div>
+    <p class="err" id="bErr"></p>
+    <button class="btn hidden" id="submitBan">Submit</button>
+  </div>
+  <div id="bList"></div>
 </div></section>
 
 <div id="toast"></div>
@@ -120,7 +137,7 @@ input.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20px;lett
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, query, where, limit, getDocs, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, query, where, limit, getDocs, orderBy, addDoc, deleteDoc, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyCJ4GAGpLUnGTWNw99KSyx-A4LD07ec0cM",
@@ -290,6 +307,49 @@ $("submitInfo").onclick = async () => {
   } catch (e) { toast("Could not save. Try again.", "bad"); }
   b.disabled = false; b.textContent = "Submit";
 };
+
+// ---------- banners ----------
+$("goBan").onclick = () => { $("bImg").value = ""; $("bLink").value = ""; $("bErr").textContent = ""; $("submitBan").classList.add("hidden"); loadBanners(); show("banners"); };
+$("bImg").addEventListener("input", () => { $("bErr").textContent = ""; $("submitBan").classList.toggle("hidden", $("bImg").value.trim() === ""); });
+$("bLink").addEventListener("input", () => { $("bErr").textContent = ""; });
+async function loadBanners() {
+  const box = $("bList"); box.textContent = "Loading…";
+  try {
+    const q = await getDocs(query(collection(db, "banners"), orderBy("createdAt")));
+    box.textContent = "";
+    if (q.empty) { box.textContent = "No banners yet."; return; }
+    q.docs.forEach((d) => {
+      const t = d.data();
+      const w = document.createElement("div"); w.className = "bn";
+      const img = document.createElement("img"); img.className = "thumb"; img.alt = ""; img.src = t.imageUrl;
+      const r = document.createElement("div"); r.className = "row2";
+      const m = document.createElement("div"); m.className = "mini"; m.textContent = t.linkUrl ? "Opens: " + t.linkUrl : "No link";
+      const b = document.createElement("button"); b.className = "btn out del"; b.textContent = "Delete";
+      let armed = false;
+      b.onclick = async () => {
+        if (!armed) { armed = true; b.textContent = "Tap again"; setTimeout(() => { armed = false; b.textContent = "Delete"; }, 3000); return; }
+        b.disabled = true;
+        try { await deleteDoc(d.ref); toast("Banner deleted.", "good"); loadBanners(); }
+        catch (e) { toast("Could not delete.", "bad"); b.disabled = false; }
+      };
+      r.append(m, b); w.append(img, r); box.append(w);
+    });
+  } catch (e) { box.textContent = "Could not load banners."; }
+}
+$("submitBan").onclick = async () => {
+  const img = normUrl($("bImg").value);
+  const raw = $("bLink").value.trim();
+  const link = raw ? normUrl(raw) : "";
+  if (!img) { $("bErr").textContent = "Enter a full image link, like https://i.imgh.in/banner.jpg"; sfx.bad(); return; }
+  if (raw && !link) { $("bErr").textContent = "The click link is not valid."; sfx.bad(); return; }
+  const b = $("submitBan"); b.disabled = true; b.textContent = "Saving…";
+  try {
+    await Promise.all([addDoc(collection(db, "banners"), { imageUrl: img, linkUrl: link, createdAt: serverTimestamp() }), sleep(1200)]);
+    toast("Banner added.", "good");
+    $("bImg").value = ""; $("bLink").value = ""; b.classList.add("hidden"); loadBanners();
+  } catch (e) { toast("Could not save. Try again.", "bad"); }
+  b.disabled = false; b.textContent = "Submit";
+};
 </script>
 </body>
-  </html>
+</html>
